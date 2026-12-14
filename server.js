@@ -290,7 +290,7 @@ function saveAllOutputs(currentState) {
   atomicWriteFile(VOTES_TXT_PATH, lines.join('\r\n'));
 
   // 3. Excel-compatible CSV (UTF-8 with BOM)
-  const csvRows = ['Numero,Fecha_Hora,Nombre_Completo,Dia_Elegido,ID_Voto,IP'];
+  const csvRows = ['Numero,Fecha_Hora,Nombre_Completo,Dia_Elegido,ID_Voto,ID_Dispositivo,Dispositivo,IP'];
   currentState.votes.forEach((v, idx) => {
     csvRows.push(
       [
@@ -299,6 +299,8 @@ function saveAllOutputs(currentState) {
         csvEscape(v.name),
         csvEscape(v.optionLabel),
         csvEscape(v.id),
+        csvEscape(v.deviceId || formatDeviceId(v.hwFingerprint || v.fingerprint)),
+        csvEscape(v.deviceLabel || ''),
         csvEscape(v.ip || ''),
       ].join(',')
     );
@@ -702,9 +704,14 @@ function formatTallyLines(summary) {
 async function notifyDiscordNewVote(voteRecord, currentState, alerts = []) {
   const summary = computeSummary(currentState);
   const color = alerts.length > 0 ? 0xf59e0b : (voteRecord.optionId === 'viernes-18' ? 0x2563eb : 0x059669);
+  const devId = voteRecord.deviceId || formatDeviceId(voteRecord.hwFingerprint || voteRecord.fingerprint);
+  const devSummary = voteRecord.deviceLabel
+    ? `\`${devId}\` • ${voteRecord.deviceLabel}`
+    : `\`${devId}\``;
   const fields = [
     { name: '👤 Alumno', value: voteRecord.name, inline: true },
     { name: '📅 Día elegido', value: `**${voteRecord.optionLabel}**`, inline: true },
+    { name: '📱 Dispositivo', value: devSummary, inline: false },
     { name: '📊 Recuento actualizado', value: formatTallyLines(summary), inline: false },
   ];
   if (alerts.length > 0) {
@@ -717,7 +724,7 @@ async function notifyDiscordNewVote(voteRecord, currentState, alerts = []) {
         title: `🗳️ Nuevo voto registrado (#${summary.total})`,
         color,
         fields,
-        footer: { text: `ID: ${voteRecord.id} • ${formatDateES(voteRecord.timestamp)}` },
+        footer: { text: `ID: ${voteRecord.id} • IP: ${voteRecord.ip || '—'} • ${formatDateES(voteRecord.timestamp)}` },
         timestamp: voteRecord.timestamp,
       },
     ],
@@ -749,6 +756,11 @@ async function notifyDiscordSummary(currentState) {
   return postToDiscordWebhook(payload);
 }
 
+function formatDeviceId(hash) {
+  if (!hash || typeof hash !== 'string') return 'DEV-DESCONOCIDO';
+  return `DEV-${hash.slice(0, 8).toUpperCase()}`;
+}
+
 function findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, storedVoteId }) {
   // 1. Exact HttpOnly cookie match (strongest, 100% same browser/device)
   if (deviceToken) {
@@ -756,7 +768,7 @@ function findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, s
     if (byCookie) return { vote: byCookie, reason: 'cookie' };
   }
 
-  // 2. Stored vote ID from localStorage / IndexedDB still present in active votes
+  // 2. Stored vote ID from localStorage / Cache API / IndexedDB still present in active votes
   if (storedVoteId && typeof storedVoteId === 'string') {
     const byId = state.votes.find((v) => v.id === storedVoteId);
     if (byId) return { vote: byId, reason: 'local_storage' };
@@ -768,18 +780,15 @@ function findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, s
     if (byFp) return { vote: byFp, reason: 'fingerprint' };
   }
 
-  // 4. Browser-independent hardware fingerprint + IP match (catches switching Chrome <-> Safari <-> Firefox on same device)
+  // 4. High-entropy hardware fingerprint match (Audio DSP + GPU + Phone Model + Screen — catches switching browsers even across IP changes)
   if (
     state.settings.strictDeviceFingerprint &&
     hwFingerprint &&
     typeof hwFingerprint === 'string' &&
-    hwFingerprint.length >= 16 &&
-    ip &&
-    ip !== 'unknown' &&
-    ip !== 'previo'
+    hwFingerprint.length >= 16
   ) {
-    const byHwAndIp = state.votes.find((v) => v.hwFingerprint && v.hwFingerprint === hwFingerprint && v.ip === ip);
-    if (byHwAndIp) return { vote: byHwAndIp, reason: 'hardware_ip' };
+    const byHw = state.votes.find((v) => v.hwFingerprint && v.hwFingerprint === hwFingerprint);
+    if (byHw) return { vote: byHw, reason: 'hardware' };
   }
 
   // 5. Optional strict IP lock (useful when voting from home, off by default for shared school Wi-Fi)
@@ -893,9 +902,10 @@ async function handleRequest(req, res) {
   const pathname = url.pathname;
   const method = req.method;
 
-  // Basic security headers
+  // Basic security headers + Client Hints for better device model identification
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Accept-CH', 'Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Arch');
 
   try {
     // Public poll API: status & results
@@ -921,6 +931,9 @@ async function handleRequest(req, res) {
 
       const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint.trim().slice(0, 128) : '';
       const hwFingerprint = typeof body.hwFingerprint === 'string' ? body.hwFingerprint.trim().slice(0, 128) : '';
+      const clientDeviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.trim().slice(0, 120) : '';
+      const headerModel = String(req.headers['sec-ch-ua-model'] || '').replace(/^"|"$/g, '').trim();
+      const deviceLabel = clientDeviceLabel || headerModel || '';
       const storedVoteId = typeof body.storedVoteId === 'string' ? body.storedVoteId.trim().slice(0, 64) : '';
       const optionId = typeof body.optionId === 'string' ? body.optionId.trim() : '';
       const rawName = typeof body.name === 'string' ? body.name : '';
@@ -1012,6 +1025,8 @@ async function handleRequest(req, res) {
         optionLabel: option.label,
         timestamp: new Date().toISOString(),
         deviceToken,
+        deviceId: formatDeviceId(hwFingerprint || fingerprint),
+        deviceLabel: deviceLabel || null,
         fingerprint: fingerprint || null,
         hwFingerprint: hwFingerprint || null,
         ip,

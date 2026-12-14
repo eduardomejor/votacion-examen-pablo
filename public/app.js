@@ -2,6 +2,8 @@
   const STORAGE_KEY = 'votacion_examen_pablo_receipt_v1';
   const IDB_NAME = 'VotacionExamenPabloDB';
   const IDB_STORE = 'receipts';
+  const CACHE_NAME = 'votacion-examen-pablo-cache-v1';
+  const CACHE_KEY = '/__votacion_receipt__';
 
   const OPTION_LABELS = {
     'viernes-18': 'Viernes 18 de diciembre',
@@ -36,6 +38,7 @@
 
   let deviceFingerprint = '';
   let hardwareFingerprint = '';
+  let deviceLabel = '';
   let pendingSubmission = null;
   let refreshTimer = null;
 
@@ -64,6 +67,18 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(receipt));
     } catch (_) {}
 
+    if (window.caches) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(
+          CACHE_KEY,
+          new Response(JSON.stringify(receipt), {
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      } catch (_) {}
+    }
+
     const db = await openIdb();
     if (!db) return;
     try {
@@ -80,6 +95,12 @@
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch (_) {}
+
+    if (window.caches) {
+      try {
+        await caches.delete(CACHE_NAME);
+      } catch (_) {}
+    }
 
     const db = await openIdb();
     if (!db) return;
@@ -101,6 +122,17 @@
         if (parsed && parsed.id) return parsed;
       }
     } catch (_) {}
+
+    if (window.caches) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const res = await cache.match(CACHE_KEY);
+        if (res) {
+          const parsed = await res.json();
+          if (parsed && parsed.id) return parsed;
+        }
+      } catch (_) {}
+    }
 
     const db = await openIdb();
     if (!db) return null;
@@ -138,17 +170,134 @@
     }
   }
 
-  function getWebglRenderer() {
+  function getWebglDetails() {
     try {
       const canvas = document.createElement('canvas');
       const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-      if (!gl) return 'no-webgl';
+      if (!gl) return { renderer: 'no-webgl', extended: 'no-webgl', shortGpu: '' };
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (!dbg) return 'webgl-basic';
-      return `${gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)}|${gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)}`;
+      const vendor = dbg ? String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || '') : '';
+      const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : 'webgl-basic';
+      const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0;
+      const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 0;
+      const maxAttr = gl.getParameter(gl.MAX_VERTEX_ATTRIBS) || 0;
+      const extCount = (gl.getSupportedExtensions() || []).length;
+      const cleanGpu = renderer
+        .replace(/^ANGLE\s*\([^,]+,\s*/i, '')
+        .replace(/,\s*OpenGL.*$/i, '')
+        .replace(/\)$/, '')
+        .trim()
+        .slice(0, 42);
+      return {
+        renderer: dbg ? `${vendor}|${renderer}` : 'webgl-basic',
+        extended: `${vendor}|${renderer}|${maxTex}|${maxRb}|${maxAttr}|${extCount}`,
+        shortGpu: cleanGpu,
+      };
     } catch (_) {
-      return 'err-webgl';
+      return { renderer: 'err-webgl', extended: 'err-webgl', shortGpu: '' };
     }
+  }
+
+  function getWebglRenderer() {
+    return getWebglDetails().renderer;
+  }
+
+  async function getAudioFingerprint() {
+    try {
+      const AudioCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!AudioCtx) return 'no-audio';
+      const ctx = new AudioCtx(1, 4410, 44100);
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(10000, ctx.currentTime);
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-50, ctx.currentTime);
+      comp.knee.setValueAtTime(40, ctx.currentTime);
+      comp.ratio.setValueAtTime(12, ctx.currentTime);
+      comp.attack.setValueAtTime(0, ctx.currentTime);
+      comp.release.setValueAtTime(0.25, ctx.currentTime);
+      osc.connect(comp);
+      comp.connect(ctx.destination);
+      osc.start(0);
+      const rendered = await Promise.race([
+        ctx.startRendering(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 800)),
+      ]);
+      if (!rendered) return 'audio-timeout';
+      const data = rendered.getChannelData(0);
+      let sum = 0;
+      for (let i = 450; i < Math.min(data.length, 4400); i++) {
+        sum += Math.abs(data[i]);
+      }
+      return sum.toFixed(6);
+    } catch (_) {
+      return 'err-audio';
+    }
+  }
+
+  async function getHighEntropyDeviceInfo() {
+    let model = '';
+    let platform = '';
+    let platformVersion = '';
+    let architecture = '';
+    try {
+      if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+        const hints = await navigator.userAgentData.getHighEntropyValues([
+          'model',
+          'platform',
+          'platformVersion',
+          'architecture',
+        ]);
+        model = String(hints.model || '').trim();
+        platform = String(hints.platform || '').trim();
+        platformVersion = String(hints.platformVersion || '').trim();
+        architecture = String(hints.architecture || '').trim();
+      }
+    } catch (_) {}
+
+    const ua = navigator.userAgent || '';
+    if (!platform) {
+      if (/iPhone/i.test(ua)) platform = 'iPhone';
+      else if (/iPad/i.test(ua)) platform = 'iPad';
+      else if (/Android/i.test(ua)) platform = 'Android';
+      else if (/Windows/i.test(ua)) platform = 'Windows';
+      else if (/Mac OS X/i.test(ua)) platform = 'macOS';
+      else if (/Linux/i.test(ua)) platform = 'Linux';
+      else platform = navigator.platform || 'Desconocido';
+    }
+    if (!model && /iPhone/i.test(ua)) {
+      model = 'iPhone';
+    } else if (!model && /iPad/i.test(ua)) {
+      model = 'iPad';
+    } else if (!model) {
+      const m = ua.match(/Android\s[\d.]+;\s*([^;)]+)/i);
+      if (m && m[1] && m[1].trim() !== 'K') {
+        model = m[1].replace(/\s*Build\/.*$/i, '').trim();
+      }
+    }
+
+    const gl = getWebglDetails();
+    const minDim = Math.min(screen.width || 0, screen.height || 0);
+    const maxDim = Math.max(screen.width || 0, screen.height || 0);
+
+    const labelParts = [];
+    if (model && model.toLowerCase() !== platform.toLowerCase()) {
+      labelParts.push(model);
+    }
+    labelParts.push(platformVersion ? `${platform} ${platformVersion.split('.')[0]}` : platform);
+    labelParts.push(`${minDim}x${maxDim}`);
+    if (gl.shortGpu && gl.shortGpu !== 'webgl-basic' && gl.shortGpu !== 'no-webgl') {
+      labelParts.push(gl.shortGpu);
+    }
+
+    return {
+      model,
+      platform,
+      platformVersion,
+      architecture,
+      webglExtended: gl.extended,
+      label: labelParts.filter(Boolean).join(' · ').slice(0, 120),
+    };
   }
 
   async function hashString(input) {
@@ -204,8 +353,8 @@
     return hashString(parts.join('||'));
   }
 
-  // Browser-independent hardware fingerprint (catches switching Chrome <-> Safari <-> Firefox on same device)
-  async function computeHardwareFingerprint() {
+  // Browser-independent high-entropy hardware fingerprint (Audio DSP + WebGL + Phone Model + Screen + Timezone)
+  async function computeHardwareFingerprint(devInfo, audioSig) {
     const tz = (() => {
       try {
         return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
@@ -218,12 +367,16 @@
     const maxDim = Math.max(screen.width || 0, screen.height || 0);
 
     const parts = [
-      navigator.platform || '',
+      devInfo.model || '',
+      devInfo.platform || navigator.platform || '',
+      devInfo.platformVersion || '',
+      devInfo.architecture || '',
       String(navigator.hardwareConcurrency || ''),
       String(navigator.maxTouchPoints || ''),
       `${minDim}x${maxDim}x${screen.colorDepth}@${window.devicePixelRatio || 1}`,
       tz,
-      getWebglRenderer(),
+      devInfo.webglExtended,
+      audioSig,
     ];
 
     return hashString(parts.join('||'));
@@ -423,6 +576,7 @@
           optionId,
           fingerprint: deviceFingerprint,
           hwFingerprint: hardwareFingerprint,
+          deviceLabel,
           storedVoteId: localReceipt && localReceipt.id ? localReceipt.id : '',
         }),
       });
@@ -507,10 +661,14 @@
   });
 
   async function init() {
-    [deviceFingerprint, hardwareFingerprint] = await Promise.all([
+    const [fp, devInfo, audioSig] = await Promise.all([
       computeFingerprint(),
-      computeHardwareFingerprint(),
+      getHighEntropyDeviceInfo(),
+      getAudioFingerprint(),
     ]);
+    deviceFingerprint = fp;
+    deviceLabel = devInfo.label || '';
+    hardwareFingerprint = await computeHardwareFingerprint(devInfo, audioSig);
     try {
       await fetchStatus();
     } catch (err) {

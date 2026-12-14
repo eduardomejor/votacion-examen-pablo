@@ -268,12 +268,13 @@
               <th>Nombre</th>
               <th>Voto</th>
               <th>Fecha y hora</th>
+              <th>Dispositivo (ID)</th>
               <th>IP</th>
               <th>Acción</th>
             </tr>
           </thead>
           <tbody id="votesBody">
-            <tr><td colspan="6" style="text-align:center;color:var(--ink-muted);">Cargando…</td></tr>
+            <tr><td colspan="7" style="text-align:center;color:var(--ink-muted);">Cargando…</td></tr>
           </tbody>
         </table>
       </div>
@@ -394,25 +395,29 @@
 
       els.votesBody.innerHTML = '';
       if (!data.votes || data.votes.length === 0) {
-        els.votesBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:20px;">Todavía no hay votos registrados.</td></tr>';
+        els.votesBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--ink-muted);padding:20px;">Todavía no hay votos registrados.</td></tr>';
         return;
       }
 
       data.votes.forEach((v, idx) => {
         const tr = document.createElement('tr');
         const pillClass = v.optionId === 'viernes-18' ? 'pill-viernes' : 'pill-lunes';
+        const shortId = v.deviceId || (v.hwFingerprint || v.fingerprint ? 'DEV-' + (v.hwFingerprint || v.fingerprint).slice(0, 8).toUpperCase() : '—');
         tr.innerHTML = `
           <td>${idx + 1}</td>
           <td><strong></strong></td>
           <td><span class="voter-choice ${pillClass}"></span></td>
           <td>${fmtDate(v.timestamp)}</td>
+          <td style="font-size:0.8rem;"><code style="font-weight:700;"></code><div style="color:var(--ink-muted);font-size:0.74rem;"></div></td>
           <td style="font-family:monospace;font-size:0.8rem;"></td>
           <td><button type="button" class="btn-danger-sm">Eliminar</button></td>
         `;
         tr.children[1].querySelector('strong').textContent = v.name;
         tr.children[2].querySelector('span').textContent = v.optionLabel;
-        tr.children[4].textContent = v.ip || '—';
-        tr.children[5].querySelector('button').addEventListener('click', async () => {
+        tr.children[4].querySelector('code').textContent = shortId;
+        tr.children[4].querySelector('div').textContent = v.deviceLabel || '';
+        tr.children[5].textContent = v.ip || '—';
+        tr.children[6].querySelector('button').addEventListener('click', async () => {
           if (!confirm(`¿Eliminar el voto de "${v.name}"? También se borrará de la carpeta respuestas/.`)) return;
           await fetch(`/api/admin/votes/${encodeURIComponent(v.id)}`, { method: 'DELETE' });
           loadAdmin();
