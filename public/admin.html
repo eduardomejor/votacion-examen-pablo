@@ -413,6 +413,12 @@
           <td><button type="button" class="btn-danger-sm">Eliminar</button></td>
         `;
         tr.children[1].querySelector('strong').textContent = v.name;
+        if (v.nameSuspicious) {
+          const warn = document.createElement('div');
+          warn.style.cssText = 'color:#b45309;font-size:0.74rem;font-weight:700;margin-top:2px;';
+          warn.textContent = `⚠️ Revisar nombre (${v.nameConfidence ?? '?'}%)`;
+          tr.children[1].appendChild(warn);
+        }
         tr.children[2].querySelector('span').textContent = v.optionLabel;
         tr.children[4].querySelector('code').textContent = shortId;
         tr.children[4].querySelector('div').textContent = v.deviceLabel || '';

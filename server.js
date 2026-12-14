@@ -2,6 +2,12 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const {
+  NAME_PARTICLES,
+  normalizeText,
+  classifyName,
+  findFuzzyDuplicateVoter,
+} = require('./name_classifier');
 
 const ROOT_DIR = __dirname;
 
@@ -61,44 +67,6 @@ const OPTIONS = [
 ];
 
 const OPTION_MAP = new Map(OPTIONS.map((o) => [o.id, o]));
-
-// Common Spanish/European particles allowed as short words inside real names
-const NAME_PARTICLES = new Set([
-  'de', 'del', 'la', 'las', 'los', 'el', 'y', 'i', 'e', 'da', 'do', 'dos', 'das', 'van', 'von', 'san', 'mc', 'al',
-]);
-
-// Clearly fake / troll / placeholder words and phrases (normalized without accents, lowercase)
-const BLOCKED_WORDS = new Set([
-  'anonimo', 'anonymous', 'prueba', 'test', 'testing', 'usuario', 'user', 'nadie', 'ninguno', 'ninguna',
-  'fulano', 'fulanito', 'fulanita', 'mengano', 'menganito', 'zutano', 'zutanito', 'perengano',
-  'fake', 'falso', 'falsa', 'mentira', 'troll', 'bot', 'admin', 'administrador', 'root', 'null', 'undefined',
-  'desconocido', 'desconocida', 'incognito', 'secreto', 'secreta', 'nose', 'hola', 'adios', 'chau',
-  'jaja', 'jajaja', 'jajajaja', 'jeje', 'jiji', 'xd', 'xdd', 'lol', 'lmao', 'lmfao', 'wtf', 'omg',
-  'siuu', 'siuuu', 'skibidi', 'sigma', 'gyatt', 'bicho', 'crack', 'maquina', 'fiera', 'mastodonte',
-  'puto', 'puta', 'gilipollas', 'idiota', 'tonto', 'tonta', 'imbecil', 'cabron', 'mierda', 'polla',
-  'coño', 'cono', 'verga', 'pene', 'culo', 'tetas', 'zorra', 'subnormal', 'capullo', 'joder', 'hostia',
-  'examen', 'viernes', 'lunes', 'diciembre', 'voto', 'votante', 'encuesta', 'clase', 'alumno',
-  'nombre', 'apellido', 'apellidos', 'ejemplo', 'tu', 'yo', 'mi', 'su', 'algo', 'alguien', 'persona',
-  'asdf', 'asdfg', 'asdfgh', 'qwer', 'qwert', 'qwerty', 'zxcv', 'zxcvb', 'hjkl', 'uiop', 'fghj', 'wasd',
-  'abc', 'abcd', 'abcde', 'xyz', 'aaa', 'bbb', 'ccc', 'xxx', 'zzz',
-  'maxibom', 'maxibon', 'colacao', 'nesquik', 'nutella', 'nocilla', 'doritos', 'cheetos', 'pringles',
-  'kebab', 'croqueta', 'cerveza', 'vodka', 'porro', 'batman', 'superman', 'spiderman', 'goku',
-  'vegeta', 'naruto', 'luffy', 'pikachu', 'shrek', 'calamardo', 'minecraft', 'fortnite', 'roblox',
-  'valorant', 'noob', 'hacker', 'amogus', 'amongus', 'sus', 'chad', 'gigachad', 'uwu', 'owo', 'bruh',
-  'bro', 'colega', 'pana', 'wey', 'guey', 'chaval', 'pibe',
-]);
-
-const BLOCKED_PHRASES = new Set([
-  'examen pablo', 'pablo examen', 'examen de pablo',
-  'pepito grillo', 'pepito perez', 'perico palotes', 'perico de los palotes',
-  'juan nadie', 'john doe', 'jane doe', 'tu madre', 'tu padre', 'tu vieja', 'tu hermana',
-  'mi madre', 'mi padre', 'el bicho', 'el pepe', 'ete sech', 'no se', 'yo mismo', 'yo misma',
-  'un alumno', 'una alumna', 'nombre apellido', 'nombre apellidos', 'mi nombre', 'tu nombre',
-  'papa noel', 'santa claus', 'harry potter', 'lionel messi', 'cristiano ronaldo', 'elon musk',
-  'donald trump', 'pedro sanchez', 'benito camelas', 'elba jinon', 'elena nito', 'armando bronca',
-  'dolores fuertes', 'rosa melano', 'ana lisa', 'elver galarga', 'alan brito', 'aquiles bailo',
-  'susana horia', 'aitor tilla', 'kepa jamon',
-]);
 
 function ensureDirectories() {
   fs.mkdirSync(RESPONSES_DIR, { recursive: true });
@@ -341,15 +309,6 @@ function saveAllOutputs(currentState) {
   }
 }
 
-function normalizeText(str) {
-  return String(str || '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 function toSpanishTitleCase(str) {
   const words = str.trim().replace(/\s+/g, ' ').split(' ');
   return words
@@ -384,144 +343,11 @@ function loadOptionalRoster() {
   }
 }
 
-function hasVowel(word) {
-  return /[aeiouáéíóúüàèìòùäëïöüy]/i.test(word);
-}
-
-function hasKeyboardMash(normalizedWord) {
-  const patterns = [
-    'asdf', 'sdfg', 'dfgh', 'fghj', 'ghjk', 'hjkl',
-    'qwer', 'wert', 'erty', 'rtyu', 'tyui', 'yuio', 'uiop',
-    'zxcv', 'xcvb', 'cvbn', 'vbnm',
-    'abcd', 'bcde', 'cdef', 'wxyz', 'qaz', 'wsx', 'edc',
-  ];
-  return patterns.some((p) => normalizedWord.includes(p));
-}
-
 function validateRealName(rawName) {
-  if (typeof rawName !== 'string') {
-    return { ok: false, error: 'Debes escribir tu nombre y apellidos reales.' };
-  }
-
-  const cleaned = rawName.trim().replace(/\s+/g, ' ');
-  if (cleaned.length < 5) {
-    return { ok: false, error: 'Escribe tu nombre y al menos un apellido (mínimo 5 caracteres).' };
-  }
-  if (cleaned.length > 70) {
-    return { ok: false, error: 'El nombre es demasiado largo (máximo 70 caracteres).' };
-  }
-
-  // Only Unicode letters, spaces, hyphens, and apostrophes
-  if (!/^[\p{L}\s'-]+$/u.test(cleaned)) {
-    return {
-      ok: false,
-      error: 'El nombre solo puede contener letras y espacios (sin números, emojis ni símbolos).',
-    };
-  }
-
-  const words = cleaned.split(' ').filter(Boolean);
-  if (words.length < 2) {
-    return {
-      ok: false,
-      error: 'Debes poner tu nombre y al menos un apellido real (ejemplo: Laura García).',
-    };
-  }
-  if (words.length > 6) {
-    return { ok: false, error: 'Introduce solo tu nombre y apellidos (máximo 6 palabras).' };
-  }
-
-  const normalizedFull = normalizeText(cleaned);
-  if (BLOCKED_PHRASES.has(normalizedFull)) {
-    return { ok: false, error: 'Ese nombre no parece real. Por favor, escribe tu nombre y apellidos verdaderos.' };
-  }
-
-  const normalizedWords = words.map((w) => normalizeText(w));
-  const substantiveWords = [];
-
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    const nw = normalizedWords[i];
-
-    if (/^[-']|[-']$/.test(w) || /--/.test(w) || /''/.test(w)) {
-      return { ok: false, error: 'Formato de nombre no válido. Revísalo y vuelve a intentarlo.' };
-    }
-
-    if (BLOCKED_WORDS.has(nw)) {
-      return {
-        ok: false,
-        error: `La palabra "${w}" no parece un nombre real. Escribe tu nombre y apellidos reales.`,
-      };
-    }
-
-    if (/(.)\1\1/.test(nw)) {
-      return { ok: false, error: 'No se permiten letras repetidas sin sentido. Escribe tu nombre real.' };
-    }
-
-    if (hasKeyboardMash(nw)) {
-      return { ok: false, error: 'El texto introducido no parece un nombre real. Escribe tu nombre y apellidos.' };
-    }
-
-    const isParticle = i > 0 && NAME_PARTICLES.has(nw);
-    if (!isParticle) {
-      if (nw.length < 2) {
-        return {
-          ok: false,
-          error: 'No pongas iniciales sueltas: escribe tu nombre y apellido completos.',
-        };
-      }
-      if (!hasVowel(w)) {
-        return {
-          ok: false,
-          error: `"${w}" no parece un nombre o apellido real. Escribe tu nombre completo.`,
-        };
-      }
-      if (nw.length >= 6 && new Set(nw.split('')).size <= 2) {
-        return {
-          ok: false,
-          error: 'El nombre introducido no parece real. Escribe tu nombre y apellidos verdaderos.',
-        };
-      }
-      substantiveWords.push(nw);
-    }
-  }
-
-  if (substantiveWords.length < 2) {
-    return {
-      ok: false,
-      error: 'Debes escribir tu nombre y al menos un apellido completo.',
-    };
-  }
-
-  // Prevent repeated identical words like "Pedro Pedro"
-  if (substantiveWords.length === 2 && substantiveWords[0] === substantiveWords[1]) {
-    return {
-      ok: false,
-      error: 'Has repetido la misma palabra. Escribe tu nombre y tu apellido real.',
-    };
-  }
-
-  // Optional strict class roster check if lista_clase.txt has entries
-  const roster = loadOptionalRoster();
-  if (roster) {
-    const match = roster.find((r) => r.normalized === normalizedFull);
-    if (!match) {
-      return {
-        ok: false,
-        error: 'Tu nombre no coincide con la lista oficial de la clase. Escríbelo tal como aparece en lista.',
-      };
-    }
-    return {
-      ok: true,
-      displayName: match.original,
-      normalizedName: match.normalized,
-    };
-  }
-
-  return {
-    ok: true,
-    displayName: toSpanishTitleCase(cleaned),
-    normalizedName: normalizedFull,
-  };
+  return classifyName(rawName, {
+    roster: loadOptionalRoster(),
+    toDisplayName: toSpanishTitleCase,
+  });
 }
 
 // Signed device cookie helpers
@@ -975,13 +801,16 @@ async function handleRequest(req, res) {
         });
       }
 
-      // 4. Check duplicate person name
-      const duplicateName = state.votes.find((v) => v.normalizedName === nameCheck.normalizedName);
-      if (duplicateName) {
+      // 4. Check exact AND fuzzy duplicate person name (catches typo clones like "Julio Loaizaa" / "Mario Lansa")
+      const fuzzyDup = findFuzzyDuplicateVoter(nameCheck.normalizedName, state.votes);
+      if (fuzzyDup) {
         return sendJson(res, 409, {
           ok: false,
           code: 'ALREADY_VOTED_NAME',
-          error: `Ya existe un voto registrado a nombre de "${duplicateName.name}". Cada alumno solo puede votar una vez.`,
+          error:
+            fuzzyDup.distance === 0
+              ? `Ya existe un voto registrado a nombre de "${fuzzyDup.vote.name}". Cada alumno solo puede votar una vez.`
+              : `Ese nombre es demasiado parecido a "${fuzzyDup.vote.name}", que ya ha votado. Cada alumno solo puede votar una vez.`,
         });
       }
 
@@ -1000,7 +829,7 @@ async function handleRequest(req, res) {
         }
       }
 
-      // Compute soft duplicate alerts for Discord audit
+      // Compute soft duplicate & AI-filter alerts for Discord audit
       const discordAlerts = [];
       const sameIpVote =
         ip && ip !== 'unknown' && ip !== 'previo'
@@ -1015,12 +844,18 @@ async function handleRequest(req, res) {
       if (sameFirstVote) {
         discordAlerts.push(`Mismo nombre de pila que **${sameFirstVote.name}**`);
       }
+      if (nameCheck.suspicious) {
+        const extra = nameCheck.reasons && nameCheck.reasons.length ? ` (${nameCheck.reasons.join('; ')})` : '';
+        discordAlerts.push(`🤖 Filtro inteligente: nombre poco común — confianza **${nameCheck.confidence}%**${extra}`);
+      }
 
       // 5. Save vote immediately to memory + respuestas/ folder
       const voteRecord = {
         id: crypto.randomBytes(6).toString('hex'),
         name: nameCheck.displayName,
         normalizedName: nameCheck.normalizedName,
+        nameConfidence: typeof nameCheck.confidence === 'number' ? nameCheck.confidence : 100,
+        nameSuspicious: Boolean(nameCheck.suspicious),
         optionId: option.id,
         optionLabel: option.label,
         timestamp: new Date().toISOString(),
