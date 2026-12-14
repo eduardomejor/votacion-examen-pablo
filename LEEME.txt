@@ -1,0 +1,39 @@
+VOTACIÓN TEMPORAL: "Elegir el día del examen de Pablo"
+====================================================================
+
+CÓMO USARLA (EN 3 PASOS)
+------------------------
+1. Haz doble clic en:  INICIAR_VOTACION.bat
+   - Se abrirá una ventana con el servidor local (no la cierres mientras dure la votación).
+   - Se abrirá tu panel de control privado en: http://localhost:3000/admin
+   - En la ventana negra principal aparecerá un enlace público temporal con "https://..."
+     (por ejemplo: https://xxxxx.lhr.life o https://xxxxx.trycloudflare.com).
+
+2. Copia ese enlace "https://..." y pásalo por el grupo de clase.
+   - Tus compañeros podrán votar desde el móvil o PC.
+   - Les pedirá obligatoriamente su nombre y apellidos reales y elegir entre:
+       * Viernes 18 de diciembre
+       * Lunes 21 de diciembre
+   - Cada dispositivo queda bloqueado tras votar (cookie segura + almacenamiento local +
+     huella del dispositivo) y no se permiten nombres repetidos ni falsos.
+
+3. Cuando quieras cerrar la votación:
+   - Simplemente cierra las dos ventanas negras (el enlace público dejará de existir
+     inmediatamente y tu ordenador dejará de hostear la página).
+
+DÓNDE SE GUARDAN LAS RESPUESTAS
+-------------------------------
+Todas las respuestas se guardan automáticamente en la carpeta:
+  respuestas\
+
+Dentro encontrarás:
+  - RESUMEN_VOTOS.txt  -> Resumen fácil de leer con totales, porcentajes y quién votó a qué.
+  - votos.csv          -> Archivo listo para abrir en Excel con todos los votos.
+  - votos.json         -> Base de datos interna (si reinicias el servidor, los votos siguen ahí).
+  - individuales\      -> Un archivo .txt individual por cada persona que ha votado.
+
+OPCIONAL: RESTRINGIR A UNA LISTA EXACTA DE CLASE
+------------------------------------------------
+Si quieres que SOLO puedan votar los nombres exactos de tu lista de clase,
+abre "lista_clase.txt", pega un nombre completo por línea y guarda el archivo.
+Si lo dejas vacío, podrá votar cualquiera que escriba un nombre y apellido reales.

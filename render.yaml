@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: votacion-examen-pablo
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DISCORD_WEBHOOK_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SERVER_SECRET
+        generateValue: true

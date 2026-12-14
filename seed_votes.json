@@ -1,0 +1,45 @@
+{
+  "pollTitle": "Elegir el día del examen de Pablo",
+  "settings": {
+    "strictDeviceFingerprint": true,
+    "showVoterNamesPublicly": true
+  },
+  "votes": [
+    {
+      "id": "97addeba1e15",
+      "name": "Eduardo Muñoz",
+      "normalizedName": "eduardo munoz",
+      "optionId": "lunes-21",
+      "optionLabel": "Lunes 21 de diciembre",
+      "timestamp": "2026-12-14T13:20:34.966Z",
+      "deviceToken": null,
+      "fingerprint": null,
+      "ip": "previo",
+      "userAgent": ""
+    },
+    {
+      "id": "357c970050b1",
+      "name": "Julio Loaiza",
+      "normalizedName": "julio loaiza",
+      "optionId": "lunes-21",
+      "optionLabel": "Lunes 21 de diciembre",
+      "timestamp": "2026-12-14T13:22:41.954Z",
+      "deviceToken": null,
+      "fingerprint": null,
+      "ip": "previo",
+      "userAgent": ""
+    },
+    {
+      "id": "d8973513deab",
+      "name": "Mario Lanza",
+      "normalizedName": "mario lanza",
+      "optionId": "lunes-21",
+      "optionLabel": "Lunes 21 de diciembre",
+      "timestamp": "2026-12-14T13:23:13.577Z",
+      "deviceToken": null,
+      "fingerprint": null,
+      "ip": "previo",
+      "userAgent": ""
+    }
+  ]
+}

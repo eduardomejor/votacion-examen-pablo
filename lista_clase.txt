@@ -1,0 +1,13 @@
+# LISTA OPCIONAL DE ALUMNOS DE LA CLASE
+# ============================================================
+# Si dejas este archivo vacío (solo con comentarios con #),
+# podrá votar cualquier persona que escriba un nombre y apellido real.
+#
+# Si quieres que SOLO puedan votar los nombres exactos de tu clase,
+# escribe un nombre completo por línea (sin # delante), por ejemplo:
+#
+# Laura García Pérez
+# Carlos Martínez López
+# Sofía Ruiz Sánchez
+#
+# (No hace falta reiniciar el servidor al editar este archivo).

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel de Control · Votación Examen de Pablo</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .admin-page {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 26px 16px 48px;
+    }
+    .admin-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .admin-header h1 {
+      margin: 0;
+      font-size: 1.45rem;
+    }
+    .admin-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-box {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .stat-label {
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .stat-value {
+      font-size: 1.7rem;
+      font-weight: 800;
+    }
+    .stat-sub {
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+    .folder-box {
+      font-family: Consolas, Monaco, monospace;
+      font-size: 0.86rem;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 10px;
+      word-break: break-all;
+      margin-top: 8px;
+    }
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .toggle-row:last-child {
+      border-bottom: none;
+    }
+    .toggle-desc {
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+    }
+    .btn-danger-sm {
+      border: 1px solid #fecaca;
+      background: var(--danger-soft);
+      color: #991b1b;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-danger-sm:hover {
+      background: #fee2e2;
+    }
+    .login-wrap {
+      max-width: 420px;
+      margin: 60px auto;
+    }
+    .discord-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-left: 8px;
+      background: #eef2ff;
+      color: #4338ca;
+    }
+    .discord-pill.off {
+      background: #f3f4f6;
+      color: #6b7280;
+    }
+    .status-banner {
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .status-banner.ok {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+    .status-banner.err {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+  </style>
+</head>
+<body>
+  <main class="admin-page">
+    <section id="loginCard" class="card login-wrap hidden">
+      <div class="badge">Acceso restringido</div>
+      <h1 style="margin:10px 0 6px;font-size:1.35rem;">Panel de control</h1>
+      <p style="margin:0 0 16px;color:var(--ink-muted);font-size:0.9rem;">
+        Introduce la contraseña de administrador para gestionar los votos y enviar el resumen a Discord.
+      </p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="adminPassword" class="field-label">Contraseña</label>
+          <input id="adminPassword" type="password" autocomplete="current-password" required />
+        </div>
+        <div id="loginError" class="alert alert-error hidden" role="alert"></div>
+        <button id="loginBtn" type="submit" class="btn-primary">Entrar</button>
+      </form>
+    </section>
+
+    <div id="adminContent" class="hidden">
+    <div class="admin-header">
+      <div>
+        <span id="accessBadge" class="badge">Panel de administrador</span>
+        <span id="discordBadge" class="discord-pill off">Discord: comprobando…</span>
+        <h1>Panel de control · Examen de Pablo</h1>
+      </div>
+      <div class="admin-actions">
+        <a href="/" class="btn-secondary" style="text-decoration:none;">Ver página pública</a>
+        <a href="/api/admin/export/csv" class="btn-secondary" style="text-decoration:none;">Descargar Excel (CSV)</a>
+        <button id="sendDiscordBtn" class="btn-secondary" type="button">Enviar resumen a Discord</button>
+        <button id="refreshBtn" class="btn-ghost" type="button">Actualizar</button>
+        <button id="logoutBtn" class="btn-ghost hidden" type="button">Salir</button>
+      </div>
+    </div>
+
+    <div id="adminStatusBanner" class="status-banner hidden" role="status"></div>
+
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Total de votos</div>
+        <div id="statTotal" class="stat-value">0</div>
+        <div class="stat-sub">Guardados automáticamente</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Viernes 18 de diciembre</div>
+        <div id="statViernes" class="stat-value" style="color:var(--viernes);">0</div>
+        <div id="statViernesPct" class="stat-sub">0%</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Lunes 21 de diciembre</div>
+        <div id="statLunes" class="stat-value" style="color:var(--lunes);">0</div>
+        <div id="statLunesPct" class="stat-sub">0%</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2 class="card-title">Carpeta donde se guardan las respuestas</h2>
+      <p style="margin:0;color:var(--ink-muted);font-size:0.9rem;">
+        Cada voto se guarda al instante en <code>RESUMEN_VOTOS.txt</code>, <code>votos.csv</code>, <code>votos.json</code> y en archivos individuales dentro de <code>individuales\</code>.
+      </p>
+      <div id="folderPath" class="folder-box">Cargando…</div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Opciones de seguridad</h2>
+      <div class="toggle-row">
+        <div>
+          <strong>Bloqueo estricto por huella + IP (anti incógnito)</strong>
+          <div class="toggle-desc">
+            Impide votar de nuevo abriendo pestaña de incógnito en el mismo dispositivo. Desactívalo solo si dos compañeros con exactamente el mismo modelo de iPhone en el mismo Wi-Fi de clase tienen problemas.
+          </div>
+        </div>
+        <input id="toggleStrictFp" type="checkbox" style="width:20px;height:20px;cursor:pointer;" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Mostrar quién ha votado en la página pública</strong>
+          <div class="toggle-desc">
+            Muestra la lista "Nombre -> Día elegido" a la clase (ayuda a evitar nombres falsos).
+          </div>
+        </div>
+        <input id="toggleShowNames" type="checkbox" style="width:20px;height:20px;cursor:pointer;" />
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Registro detallado de votos</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Nombre</th>
+              <th>Voto</th>
+              <th>Fecha y hora</th>
+              <th>IP</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="votesBody">
+            <tr><td colspan="6" style="text-align:center;color:var(--ink-muted);">Cargando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+  </main>
+
+  <script>
+    const els = {
+      loginCard: document.getElementById('loginCard'),
+      loginForm: document.getElementById('loginForm'),
+      adminPassword: document.getElementById('adminPassword'),
+      loginError: document.getElementById('loginError'),
+      loginBtn: document.getElementById('loginBtn'),
+      adminContent: document.getElementById('adminContent'),
+      accessBadge: document.getElementById('accessBadge'),
+      discordBadge: document.getElementById('discordBadge'),
+      adminStatusBanner: document.getElementById('adminStatusBanner'),
+      sendDiscordBtn: document.getElementById('sendDiscordBtn'),
+      logoutBtn: document.getElementById('logoutBtn'),
+      statTotal: document.getElementById('statTotal'),
+      statViernes: document.getElementById('statViernes'),
+      statViernesPct: document.getElementById('statViernesPct'),
+      statLunes: document.getElementById('statLunes'),
+      statLunesPct: document.getElementById('statLunesPct'),
+      folderPath: document.getElementById('folderPath'),
+      toggleStrictFp: document.getElementById('toggleStrictFp'),
+      toggleShowNames: document.getElementById('toggleShowNames'),
+      votesBody: document.getElementById('votesBody'),
+      refreshBtn: document.getElementById('refreshBtn'),
+    };
+
+    let pollInterval = null;
+
+    function showBanner(text, type) {
+      els.adminStatusBanner.textContent = text;
+      els.adminStatusBanner.className = `status-banner ${type}`;
+      els.adminStatusBanner.classList.remove('hidden');
+      setTimeout(() => {
+        els.adminStatusBanner.classList.add('hidden');
+      }, 5000);
+    }
+
+    function fmtDate(iso) {
+      return new Intl.DateTimeFormat('es-ES', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+      }).format(new Date(iso));
+    }
+
+    function showLoginScreen() {
+      els.adminContent.classList.add('hidden');
+      els.loginCard.classList.remove('hidden');
+      if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
+    }
+
+    async function loadAdmin() {
+      const res = await fetch('/api/admin/data', { cache: 'no-store' });
+      if (res.status === 401) {
+        showLoginScreen();
+        return;
+      }
+      if (!res.ok) {
+        return;
+      }
+      const data = await res.json();
+
+      els.loginCard.classList.add('hidden');
+      els.adminContent.classList.remove('hidden');
+
+      if (!pollInterval) {
+        pollInterval = setInterval(loadAdmin, 8000);
+      }
+
+      els.accessBadge.textContent = data.isRemoteAdmin
+        ? 'Sesión remota protegida'
+        : 'Solo visible desde tu ordenador';
+      els.logoutBtn.classList.toggle('hidden', !data.isRemoteAdmin);
+
+      if (data.discordConfigured) {
+        els.discordBadge.textContent = 'Discord conectado';
+        els.discordBadge.className = 'discord-pill';
+        els.sendDiscordBtn.disabled = false;
+      } else {
+        els.discordBadge.textContent = 'Discord sin configurar';
+        els.discordBadge.className = 'discord-pill off';
+        els.sendDiscordBtn.disabled = true;
+      }
+
+      els.statTotal.textContent = data.summary.total;
+      const vOpt = data.summary.options.find((o) => o.id === 'viernes-18');
+      const lOpt = data.summary.options.find((o) => o.id === 'lunes-21');
+      els.statViernes.textContent = vOpt ? vOpt.count : 0;
+      els.statViernesPct.textContent = `${vOpt ? vOpt.percentage : 0}%`;
+      els.statLunes.textContent = lOpt ? lOpt.count : 0;
+      els.statLunesPct.textContent = `${lOpt ? lOpt.percentage : 0}%`;
+
+      els.folderPath.textContent = data.responsesFolder;
+      els.toggleStrictFp.checked = Boolean(data.settings.strictDeviceFingerprint);
+      els.toggleShowNames.checked = Boolean(data.settings.showVoterNamesPublicly);
+
+      els.votesBody.innerHTML = '';
+      if (!data.votes || data.votes.length === 0) {
+        els.votesBody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:20px;">Todavía no hay votos registrados.</td></tr>';
+        return;
+      }
+
+      data.votes.forEach((v, idx) => {
+        const tr = document.createElement('tr');
+        const pillClass = v.optionId === 'viernes-18' ? 'pill-viernes' : 'pill-lunes';
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong></strong></td>
+          <td><span class="voter-choice ${pillClass}"></span></td>
+          <td>${fmtDate(v.timestamp)}</td>
+          <td style="font-family:monospace;font-size:0.8rem;"></td>
+          <td><button type="button" class="btn-danger-sm">Eliminar</button></td>
+        `;
+        tr.children[1].querySelector('strong').textContent = v.name;
+        tr.children[2].querySelector('span').textContent = v.optionLabel;
+        tr.children[4].textContent = v.ip || '—';
+        tr.children[5].querySelector('button').addEventListener('click', async () => {
+          if (!confirm(`¿Eliminar el voto de "${v.name}"? También se borrará de la carpeta respuestas/.`)) return;
+          await fetch(`/api/admin/votes/${encodeURIComponent(v.id)}`, { method: 'DELETE' });
+          loadAdmin();
+        });
+        els.votesBody.appendChild(tr);
+      });
+    }
+
+    async function saveSettings() {
+      await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          strictDeviceFingerprint: els.toggleStrictFp.checked,
+          showVoterNamesPublicly: els.toggleShowNames.checked,
+        }),
+      });
+    }
+
+    els.loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      els.loginError.classList.add('hidden');
+      els.loginBtn.disabled = true;
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: els.adminPassword.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          els.loginError.textContent = data.error || 'Contraseña incorrecta.';
+          els.loginError.classList.remove('hidden');
+          return;
+        }
+        els.adminPassword.value = '';
+        await loadAdmin();
+      } catch (_) {
+        els.loginError.textContent = 'Error de conexión con el servidor.';
+        els.loginError.classList.remove('hidden');
+      } finally {
+        els.loginBtn.disabled = false;
+      }
+    });
+
+    els.logoutBtn.addEventListener('click', async () => {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      showLoginScreen();
+    });
+
+    els.sendDiscordBtn.addEventListener('click', async () => {
+      els.sendDiscordBtn.disabled = true;
+      const prevText = els.sendDiscordBtn.textContent;
+      els.sendDiscordBtn.textContent = 'Enviando…';
+      try {
+        const res = await fetch('/api/admin/discord-summary', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner(data.error || 'No se pudo enviar a Discord.', 'err');
+        } else {
+          showBanner('¡Resumen enviado a tu canal de Discord!', 'ok');
+        }
+      } catch (_) {
+        showBanner('Error de red al enviar el resumen a Discord.', 'err');
+      } finally {
+        els.sendDiscordBtn.textContent = prevText;
+        els.sendDiscordBtn.disabled = false;
+      }
+    });
+
+    els.toggleStrictFp.addEventListener('change', saveSettings);
+    els.toggleShowNames.addEventListener('change', saveSettings);
+    els.refreshBtn.addEventListener('click', loadAdmin);
+
+    loadAdmin();
+  </script>
+</body>
+</html>

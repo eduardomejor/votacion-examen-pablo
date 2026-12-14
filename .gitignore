@@ -1,0 +1,6 @@
+.env
+cloudflared.exe
+config.yml
+respuestas/
+*.tmp
+node_modules/

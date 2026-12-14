@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Elegir el día del examen de Pablo</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="badge">Votación de clase</div>
+      <h1>Elegir el día del examen de Pablo</h1>
+      <p class="subtitle">
+        Elige la fecha que prefieres y escribe tu <strong>nombre y apellidos reales</strong>.
+        Solo se permite <strong>un voto por dispositivo</strong>.
+      </p>
+    </header>
+
+    <!-- Estado cargando -->
+    <section id="loadingCard" class="card loading-card" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Comprobando estado de la votación…</p>
+    </section>
+
+    <!-- Formulario de votación -->
+    <section id="voteCard" class="card hidden" aria-labelledby="voteHeading">
+      <h2 id="voteHeading" class="card-title">Tu voto</h2>
+
+      <form id="voteForm" novalidate>
+        <div class="field">
+          <label for="voterName" class="field-label">Nombre y apellidos reales</label>
+          <input
+            id="voterName"
+            name="name"
+            type="text"
+            inputmode="text"
+            autocomplete="name"
+            placeholder="Ej: Laura García López"
+            maxlength="70"
+            required
+          />
+          <p id="nameHint" class="field-hint">
+            Obligatorio poner nombre y al menos un apellido real. Tu nombre quedará registrado junto a tu voto.
+          </p>
+          <p id="rosterNotice" class="field-hint roster-notice hidden">
+            Esta votación está limitada a los nombres de la lista oficial de clase.
+          </p>
+        </div>
+
+        <fieldset class="options-fieldset">
+          <legend class="field-label">¿Qué día prefieres para el examen?</legend>
+          <div class="options-grid">
+            <label class="option-card option-viernes" for="opt-viernes-18">
+              <input type="radio" id="opt-viernes-18" name="optionId" value="viernes-18" />
+              <div class="calendar-tile">
+                <span class="cal-month">DIC</span>
+                <span class="cal-day">18</span>
+              </div>
+              <div class="option-text">
+                <span class="option-title">Viernes 18 de diciembre</span>
+                <span class="option-sub">Antes del fin de semana</span>
+              </div>
+              <span class="radio-check" aria-hidden="true"></span>
+            </label>
+
+            <label class="option-card option-lunes" for="opt-lunes-21">
+              <input type="radio" id="opt-lunes-21" name="optionId" value="lunes-21" />
+              <div class="calendar-tile">
+                <span class="cal-month">DIC</span>
+                <span class="cal-day">21</span>
+              </div>
+              <div class="option-text">
+                <span class="option-title">Lunes 21 de diciembre</span>
+                <span class="option-sub">Después del fin de semana</span>
+              </div>
+              <span class="radio-check" aria-hidden="true"></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div id="formError" class="alert alert-error hidden" role="alert"></div>
+
+        <button id="submitBtn" type="submit" class="btn-primary">
+          Enviar mi voto
+        </button>
+      </form>
+    </section>
+
+    <!-- Estado ya votado / bloqueado -->
+    <section id="votedCard" class="card voted-card hidden" aria-live="polite">
+      <div class="voted-icon" aria-hidden="true">✓</div>
+      <h2>¡Voto registrado!</h2>
+      <p class="voted-lead">
+        Este dispositivo ya ha participado en la votación y no puede volver a votar.
+      </p>
+
+      <div class="receipt">
+        <div class="receipt-row">
+          <span class="receipt-label">Nombre</span>
+          <strong id="receiptName" class="receipt-value">—</strong>
+        </div>
+        <div class="receipt-row">
+          <span class="receipt-label">Has votado por</span>
+          <strong id="receiptOption" class="receipt-value receipt-pill">—</strong>
+        </div>
+        <div class="receipt-row">
+          <span class="receipt-label">Fecha y hora</span>
+          <span id="receiptTime" class="receipt-value">—</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Resultados en directo -->
+    <section id="resultsCard" class="card results-card hidden" aria-labelledby="resultsHeading">
+      <div class="results-header">
+        <div>
+          <h2 id="resultsHeading" class="card-title">Resultados en directo</h2>
+          <p id="totalVotesText" class="results-total">0 votos registrados</p>
+        </div>
+        <button id="refreshBtn" type="button" class="btn-ghost" title="Actualizar resultados">
+          Actualizar
+        </button>
+      </div>
+
+      <div id="barsContainer" class="bars-container"></div>
+
+      <div id="votersSection" class="voters-section">
+        <h3 class="voters-title">Quién ha votado y qué ha elegido</h3>
+        <ul id="votersList" class="voters-list"></ul>
+        <p id="emptyVoters" class="empty-state">Todavía no hay votos registrados. ¡Sé el primero!</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Votación temporal de clase · Un voto real por persona y dispositivo
+    </footer>
+  </main>
+
+  <!-- Modal de confirmación -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal">
+      <h3 id="confirmTitle">Confirma tu voto</h3>
+      <p class="modal-desc">Revisa tus datos antes de enviar. Una vez enviado, no podrás volver a votar desde este dispositivo.</p>
+      <div class="modal-summary">
+        <div class="receipt-row">
+          <span class="receipt-label">Nombre real</span>
+          <strong id="confirmName">—</strong>
+        </div>
+        <div class="receipt-row">
+          <span class="receipt-label">Día elegido</span>
+          <strong id="confirmOption">—</strong>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="cancelConfirmBtn" type="button" class="btn-secondary">Cambiar</button>
+        <button id="acceptConfirmBtn" type="button" class="btn-primary">Confirmar voto</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

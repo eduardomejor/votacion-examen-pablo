@@ -1,0 +1,12 @@
+{
+  "name": "votacion-examen-pablo",
+  "version": "1.0.0",
+  "description": "Votación de clase para elegir el día del examen de Pablo con notificaciones a Discord",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
