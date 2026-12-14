@@ -35,6 +35,7 @@
   };
 
   let deviceFingerprint = '';
+  let hardwareFingerprint = '';
   let pendingSubmission = null;
   let refreshTimer = null;
 
@@ -203,6 +204,31 @@
     return hashString(parts.join('||'));
   }
 
+  // Browser-independent hardware fingerprint (catches switching Chrome <-> Safari <-> Firefox on same device)
+  async function computeHardwareFingerprint() {
+    const tz = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      } catch (_) {
+        return '';
+      }
+    })();
+
+    const minDim = Math.min(screen.width || 0, screen.height || 0);
+    const maxDim = Math.max(screen.width || 0, screen.height || 0);
+
+    const parts = [
+      navigator.platform || '',
+      String(navigator.hardwareConcurrency || ''),
+      String(navigator.maxTouchPoints || ''),
+      `${minDim}x${maxDim}x${screen.colorDepth}@${window.devicePixelRatio || 1}`,
+      tz,
+      getWebglRenderer(),
+    ];
+
+    return hashString(parts.join('||'));
+  }
+
   function formatDateTime(iso) {
     if (!iso) return '—';
     try {
@@ -349,6 +375,7 @@
     const localReceipt = await loadLocalReceipt();
     const params = new URLSearchParams();
     if (deviceFingerprint) params.set('fp', deviceFingerprint);
+    if (hardwareFingerprint) params.set('hw', hardwareFingerprint);
     if (localReceipt && localReceipt.id) params.set('vid', localReceipt.id);
 
     const res = await fetch(`/api/status?${params.toString()}`, {
@@ -395,6 +422,7 @@
           name,
           optionId,
           fingerprint: deviceFingerprint,
+          hwFingerprint: hardwareFingerprint,
           storedVoteId: localReceipt && localReceipt.id ? localReceipt.id : '',
         }),
       });
@@ -479,7 +507,10 @@
   });
 
   async function init() {
-    deviceFingerprint = await computeFingerprint();
+    [deviceFingerprint, hardwareFingerprint] = await Promise.all([
+      computeFingerprint(),
+      computeHardwareFingerprint(),
+    ]);
     try {
       await fetchStatus();
     } catch (err) {

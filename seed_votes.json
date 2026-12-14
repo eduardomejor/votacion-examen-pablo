@@ -2,6 +2,7 @@
   "pollTitle": "Elegir el día del examen de Pablo",
   "settings": {
     "strictDeviceFingerprint": true,
+    "blockSameIp": false,
     "showVoterNamesPublicly": true
   },
   "votes": [
@@ -13,7 +14,8 @@
       "optionLabel": "Lunes 21 de diciembre",
       "timestamp": "2026-12-14T13:20:34.966Z",
       "deviceToken": null,
-      "fingerprint": null,
+      "fingerprint": "d72ee3ae349a1b9ff0977757a72b9c481e41c08469df67636549944535bcd2f3",
+      "hwFingerprint": null,
       "ip": "previo",
       "userAgent": ""
     },
@@ -25,7 +27,8 @@
       "optionLabel": "Lunes 21 de diciembre",
       "timestamp": "2026-12-14T13:22:41.954Z",
       "deviceToken": null,
-      "fingerprint": null,
+      "fingerprint": "73091cb0741563bdce29462d446d2f875d637c3faccc11553c6a485dfcaebc52",
+      "hwFingerprint": null,
       "ip": "previo",
       "userAgent": ""
     },
@@ -37,7 +40,8 @@
       "optionLabel": "Lunes 21 de diciembre",
       "timestamp": "2026-12-14T13:23:13.577Z",
       "deviceToken": null,
-      "fingerprint": null,
+      "fingerprint": "f24748f163ddb4f930855c4204333478054419aa7e82ade36348b60509a5fc13",
+      "hwFingerprint": null,
       "ip": "previo",
       "userAgent": ""
     }

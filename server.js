@@ -81,6 +81,11 @@ const BLOCKED_WORDS = new Set([
   'nombre', 'apellido', 'apellidos', 'ejemplo', 'tu', 'yo', 'mi', 'su', 'algo', 'alguien', 'persona',
   'asdf', 'asdfg', 'asdfgh', 'qwer', 'qwert', 'qwerty', 'zxcv', 'zxcvb', 'hjkl', 'uiop', 'fghj', 'wasd',
   'abc', 'abcd', 'abcde', 'xyz', 'aaa', 'bbb', 'ccc', 'xxx', 'zzz',
+  'maxibom', 'maxibon', 'colacao', 'nesquik', 'nutella', 'nocilla', 'doritos', 'cheetos', 'pringles',
+  'kebab', 'croqueta', 'cerveza', 'vodka', 'porro', 'batman', 'superman', 'spiderman', 'goku',
+  'vegeta', 'naruto', 'luffy', 'pikachu', 'shrek', 'calamardo', 'minecraft', 'fortnite', 'roblox',
+  'valorant', 'noob', 'hacker', 'amogus', 'amongus', 'sus', 'chad', 'gigachad', 'uwu', 'owo', 'bruh',
+  'bro', 'colega', 'pana', 'wey', 'guey', 'chaval', 'pibe',
 ]);
 
 const BLOCKED_PHRASES = new Set([
@@ -121,6 +126,7 @@ function defaultState() {
     pollTitle: 'Elegir el día del examen de Pablo',
     settings: {
       strictDeviceFingerprint: true,
+      blockSameIp: false,
       showVoterNamesPublicly: true,
     },
     votes: [],
@@ -142,6 +148,10 @@ function loadState() {
                 seeded.settings && typeof seeded.settings.strictDeviceFingerprint === 'boolean'
                   ? seeded.settings.strictDeviceFingerprint
                   : true,
+              blockSameIp:
+                seeded.settings && typeof seeded.settings.blockSameIp === 'boolean'
+                  ? seeded.settings.blockSameIp
+                  : false,
               showVoterNamesPublicly:
                 seeded.settings && typeof seeded.settings.showVoterNamesPublicly === 'boolean'
                   ? seeded.settings.showVoterNamesPublicly
@@ -169,6 +179,10 @@ function loadState() {
           parsed.settings && typeof parsed.settings.strictDeviceFingerprint === 'boolean'
             ? parsed.settings.strictDeviceFingerprint
             : true,
+        blockSameIp:
+          parsed.settings && typeof parsed.settings.blockSameIp === 'boolean'
+            ? parsed.settings.blockSameIp
+            : false,
         showVoterNamesPublicly:
           parsed.settings && typeof parsed.settings.showVoterNamesPublicly === 'boolean'
             ? parsed.settings.showVoterNamesPublicly
@@ -685,20 +699,24 @@ function formatTallyLines(summary) {
   ].join('\n');
 }
 
-async function notifyDiscordNewVote(voteRecord, currentState) {
+async function notifyDiscordNewVote(voteRecord, currentState, alerts = []) {
   const summary = computeSummary(currentState);
-  const color = voteRecord.optionId === 'viernes-18' ? 0x2563eb : 0x059669;
+  const color = alerts.length > 0 ? 0xf59e0b : (voteRecord.optionId === 'viernes-18' ? 0x2563eb : 0x059669);
+  const fields = [
+    { name: '👤 Alumno', value: voteRecord.name, inline: true },
+    { name: '📅 Día elegido', value: `**${voteRecord.optionLabel}**`, inline: true },
+    { name: '📊 Recuento actualizado', value: formatTallyLines(summary), inline: false },
+  ];
+  if (alerts.length > 0) {
+    fields.push({ name: '⚠️ Posible duplicado', value: alerts.join('\n'), inline: false });
+  }
   const payload = {
     username: 'Votación Examen de Pablo',
     embeds: [
       {
         title: `🗳️ Nuevo voto registrado (#${summary.total})`,
         color,
-        fields: [
-          { name: '👤 Alumno', value: voteRecord.name, inline: true },
-          { name: '📅 Día elegido', value: `**${voteRecord.optionLabel}**`, inline: true },
-          { name: '📊 Recuento actualizado', value: formatTallyLines(summary), inline: false },
-        ],
+        fields,
         footer: { text: `ID: ${voteRecord.id} • ${formatDateES(voteRecord.timestamp)}` },
         timestamp: voteRecord.timestamp,
       },
@@ -731,10 +749,10 @@ async function notifyDiscordSummary(currentState) {
   return postToDiscordWebhook(payload);
 }
 
-function findExistingDeviceVote({ deviceToken, fingerprint, ip, storedVoteId }) {
+function findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, storedVoteId }) {
   // 1. Exact HttpOnly cookie match (strongest, 100% same browser/device)
   if (deviceToken) {
-    const byCookie = state.votes.find((v) => v.deviceToken === deviceToken);
+    const byCookie = state.votes.find((v) => v.deviceToken && v.deviceToken === deviceToken);
     if (byCookie) return { vote: byCookie, reason: 'cookie' };
   }
 
@@ -744,10 +762,30 @@ function findExistingDeviceVote({ deviceToken, fingerprint, ip, storedVoteId }) 
     if (byId) return { vote: byId, reason: 'local_storage' };
   }
 
-  // 3. Device fingerprint + IP match (catches Incognito / clearing cookies on same device)
+  // 3. Exact device fingerprint match (catches Incognito, clearing cookies, AND Wi-Fi <-> 4G IP switch)
   if (state.settings.strictDeviceFingerprint && fingerprint && typeof fingerprint === 'string' && fingerprint.length >= 16) {
-    const byFpAndIp = state.votes.find((v) => v.fingerprint === fingerprint && v.ip === ip);
-    if (byFpAndIp) return { vote: byFpAndIp, reason: 'fingerprint_ip' };
+    const byFp = state.votes.find((v) => v.fingerprint && v.fingerprint === fingerprint);
+    if (byFp) return { vote: byFp, reason: 'fingerprint' };
+  }
+
+  // 4. Browser-independent hardware fingerprint + IP match (catches switching Chrome <-> Safari <-> Firefox on same device)
+  if (
+    state.settings.strictDeviceFingerprint &&
+    hwFingerprint &&
+    typeof hwFingerprint === 'string' &&
+    hwFingerprint.length >= 16 &&
+    ip &&
+    ip !== 'unknown' &&
+    ip !== 'previo'
+  ) {
+    const byHwAndIp = state.votes.find((v) => v.hwFingerprint && v.hwFingerprint === hwFingerprint && v.ip === ip);
+    if (byHwAndIp) return { vote: byHwAndIp, reason: 'hardware_ip' };
+  }
+
+  // 5. Optional strict IP lock (useful when voting from home, off by default for shared school Wi-Fi)
+  if (state.settings.blockSameIp && ip && ip !== 'unknown' && ip !== 'previo') {
+    const byIp = state.votes.find((v) => v.ip && v.ip === ip);
+    if (byIp) return { vote: byIp, reason: 'ip' };
   }
 
   return null;
@@ -864,9 +902,10 @@ async function handleRequest(req, res) {
     if (pathname === '/api/status' && method === 'GET') {
       const deviceToken = ensureDeviceCookie(req, res);
       const fingerprint = url.searchParams.get('fp') || '';
+      const hwFingerprint = url.searchParams.get('hw') || '';
       const storedVoteId = url.searchParams.get('vid') || '';
       const ip = getClientIp(req);
-      const existing = findExistingDeviceVote({ deviceToken, fingerprint, ip, storedVoteId });
+      const existing = findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, storedVoteId });
       const payload = buildPublicPollPayload(existing);
       if (storedVoteId && !existing) {
         payload.clearLocalReceipt = true;
@@ -881,12 +920,13 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
 
       const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint.trim().slice(0, 128) : '';
+      const hwFingerprint = typeof body.hwFingerprint === 'string' ? body.hwFingerprint.trim().slice(0, 128) : '';
       const storedVoteId = typeof body.storedVoteId === 'string' ? body.storedVoteId.trim().slice(0, 64) : '';
       const optionId = typeof body.optionId === 'string' ? body.optionId.trim() : '';
       const rawName = typeof body.name === 'string' ? body.name : '';
 
       // 1. Check if this device already voted
-      const existingDevice = findExistingDeviceVote({ deviceToken, fingerprint, ip, storedVoteId });
+      const existingDevice = findExistingDeviceVote({ deviceToken, fingerprint, hwFingerprint, ip, storedVoteId });
       if (existingDevice) {
         return sendJson(res, 409, {
           ok: false,
@@ -932,6 +972,37 @@ async function handleRequest(req, res) {
         });
       }
 
+      // 4b. Block same IP + same first name (catches someone voting again from another browser with a fake surname like "Julio Maxibom")
+      const newFirstName = nameCheck.normalizedName.split(' ')[0];
+      if (ip && ip !== 'unknown' && ip !== 'previo') {
+        const sameIpAndFirst = state.votes.find(
+          (v) => v.ip === ip && v.normalizedName && v.normalizedName.split(' ')[0] === newFirstName
+        );
+        if (sameIpAndFirst) {
+          return sendJson(res, 409, {
+            ok: false,
+            code: 'ALREADY_VOTED_DEVICE',
+            error: `Ya hay un voto desde tu conexión a nombre de "${sameIpAndFirst.name}". No puedes votar dos veces cambiando el apellido.`,
+          });
+        }
+      }
+
+      // Compute soft duplicate alerts for Discord audit
+      const discordAlerts = [];
+      const sameIpVote =
+        ip && ip !== 'unknown' && ip !== 'previo'
+          ? state.votes.find((v) => v.ip === ip)
+          : null;
+      if (sameIpVote) {
+        discordAlerts.push(`Misma IP que **${sameIpVote.name}** (${ip})`);
+      }
+      const sameFirstVote = state.votes.find(
+        (v) => v.normalizedName && v.normalizedName.split(' ')[0] === newFirstName
+      );
+      if (sameFirstVote) {
+        discordAlerts.push(`Mismo nombre de pila que **${sameFirstVote.name}**`);
+      }
+
       // 5. Save vote immediately to memory + respuestas/ folder
       const voteRecord = {
         id: crypto.randomBytes(6).toString('hex'),
@@ -942,6 +1013,7 @@ async function handleRequest(req, res) {
         timestamp: new Date().toISOString(),
         deviceToken,
         fingerprint: fingerprint || null,
+        hwFingerprint: hwFingerprint || null,
         ip,
         userAgent: String(req.headers['user-agent'] || '').slice(0, 220),
       };
@@ -954,7 +1026,7 @@ async function handleRequest(req, res) {
       );
 
       // Notify Discord without blocking or failing the vote if Discord has a hiccup
-      notifyDiscordNewVote(voteRecord, state).catch((err) => {
+      notifyDiscordNewVote(voteRecord, state, discordAlerts).catch((err) => {
         console.error('[DISCORD] Error inesperado:', err.message);
       });
 
@@ -1016,15 +1088,35 @@ async function handleRequest(req, res) {
 
       if (pathname === '/api/admin/data' && method === 'GET') {
         const summary = computeSummary(state);
+        const roster = loadOptionalRoster();
         return sendJson(res, 200, {
           pollTitle: state.pollTitle,
           responsesFolder: RESPONSES_DIR,
-          rosterActive: Boolean(loadOptionalRoster()),
+          rosterActive: Boolean(roster),
+          rosterNames: roster ? roster.map((r) => r.original) : [],
           discordConfigured: Boolean(DISCORD_WEBHOOK_URL),
           isRemoteAdmin: !isLocalAdminRequest(req),
           settings: state.settings,
           summary,
           votes: state.votes,
+        });
+      }
+
+      if (pathname === '/api/admin/roster' && method === 'POST') {
+        const body = await readJsonBody(req, 64 * 1024);
+        const rawText = typeof body.text === 'string' ? body.text : '';
+        const cleanedLines = rawText
+          .split(/\r?\n/)
+          .map((l) => l.trim().replace(/\s+/g, ' '))
+          .filter((l) => l.length > 0 && !l.startsWith('#'));
+        const content = cleanedLines.length > 0
+          ? '# Lista oficial de clase (editada desde /admin)\n' + cleanedLines.join('\n') + '\n'
+          : '# Lista vacía (puede votar cualquier nombre real)\n';
+        atomicWriteFile(ROSTER_PATH, content);
+        return sendJson(res, 200, {
+          ok: true,
+          rosterActive: cleanedLines.length > 0,
+          count: cleanedLines.length,
         });
       }
 
@@ -1049,6 +1141,9 @@ async function handleRequest(req, res) {
         const body = await readJsonBody(req);
         if (typeof body.strictDeviceFingerprint === 'boolean') {
           state.settings.strictDeviceFingerprint = body.strictDeviceFingerprint;
+        }
+        if (typeof body.blockSameIp === 'boolean') {
+          state.settings.blockSameIp = body.blockSameIp;
         }
         if (typeof body.showVoterNamesPublicly === 'boolean') {
           state.settings.showVoterNamesPublicly = body.showVoterNamesPublicly;

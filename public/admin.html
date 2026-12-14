@@ -219,12 +219,21 @@
       <h2 class="card-title">Opciones de seguridad</h2>
       <div class="toggle-row">
         <div>
-          <strong>Bloqueo estricto por huella + IP (anti incógnito)</strong>
+          <strong>Bloqueo estricto por huella del dispositivo (anti incógnito y cambio de navegador)</strong>
           <div class="toggle-desc">
-            Impide votar de nuevo abriendo pestaña de incógnito en el mismo dispositivo. Desactívalo solo si dos compañeros con exactamente el mismo modelo de iPhone en el mismo Wi-Fi de clase tienen problemas.
+            Impide votar de nuevo usando incógnito, borrando cookies, cambiando de Wi-Fi a 4G o abriendo otro navegador en el mismo móvil.
           </div>
         </div>
         <input id="toggleStrictFp" type="checkbox" style="width:20px;height:20px;cursor:pointer;" />
+      </div>
+      <div class="toggle-row">
+        <div>
+          <strong>Bloquear misma IP (1 voto por conexión)</strong>
+          <div class="toggle-desc">
+            Actívalo si votan desde casa (impide votar desde otro móvil o PC en la misma casa). Déjalo desactivado si varios compañeros votan desde el mismo Wi-Fi del centro.
+          </div>
+        </div>
+        <input id="toggleBlockSameIp" type="checkbox" style="width:20px;height:20px;cursor:pointer;" />
       </div>
       <div class="toggle-row">
         <div>
@@ -234,6 +243,18 @@
           </div>
         </div>
         <input id="toggleShowNames" type="checkbox" style="width:20px;height:20px;cursor:pointer;" />
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Lista oficial de clase (bloquea nombres inventados al 100%)</h2>
+      <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.88rem;">
+        Pega un alumno por línea (Nombre y Apellidos). Si está rellena, <strong>solo</strong> podrán votar las personas de esta lista y cada una una sola vez. Si la dejas vacía, puede votar cualquier nombre real.
+      </p>
+      <textarea id="rosterTextarea" rows="5" placeholder="Ej:&#10;Eduardo Muñoz&#10;Julio Loaiza&#10;Mario Lanza" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-family:inherit;font-size:0.9rem;resize:vertical;"></textarea>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
+        <span id="rosterStatus" style="font-size:0.85rem;color:var(--ink-muted);">Sin lista activa</span>
+        <button id="saveRosterBtn" type="button" class="btn-secondary">Guardar lista de clase</button>
       </div>
     </section>
 
@@ -280,12 +301,17 @@
       statLunesPct: document.getElementById('statLunesPct'),
       folderPath: document.getElementById('folderPath'),
       toggleStrictFp: document.getElementById('toggleStrictFp'),
+      toggleBlockSameIp: document.getElementById('toggleBlockSameIp'),
       toggleShowNames: document.getElementById('toggleShowNames'),
+      rosterTextarea: document.getElementById('rosterTextarea'),
+      rosterStatus: document.getElementById('rosterStatus'),
+      saveRosterBtn: document.getElementById('saveRosterBtn'),
       votesBody: document.getElementById('votesBody'),
       refreshBtn: document.getElementById('refreshBtn'),
     };
 
     let pollInterval = null;
+    let rosterLoadedOnce = false;
 
     function showBanner(text, type) {
       els.adminStatusBanner.textContent = text;
@@ -355,7 +381,16 @@
 
       els.folderPath.textContent = data.responsesFolder;
       els.toggleStrictFp.checked = Boolean(data.settings.strictDeviceFingerprint);
+      els.toggleBlockSameIp.checked = Boolean(data.settings.blockSameIp);
       els.toggleShowNames.checked = Boolean(data.settings.showVoterNamesPublicly);
+
+      if (!rosterLoadedOnce) {
+        els.rosterTextarea.value = Array.isArray(data.rosterNames) ? data.rosterNames.join('\n') : '';
+        rosterLoadedOnce = true;
+      }
+      els.rosterStatus.textContent = data.rosterActive
+        ? `Lista activa (${(data.rosterNames || []).length} alumnos permitidos)`
+        : 'Lista vacía (puede votar cualquier nombre real)';
 
       els.votesBody.innerHTML = '';
       if (!data.votes || data.votes.length === 0) {
@@ -392,10 +427,39 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           strictDeviceFingerprint: els.toggleStrictFp.checked,
+          blockSameIp: els.toggleBlockSameIp.checked,
           showVoterNamesPublicly: els.toggleShowNames.checked,
         }),
       });
     }
+
+    els.saveRosterBtn.addEventListener('click', async () => {
+      els.saveRosterBtn.disabled = true;
+      try {
+        const res = await fetch('/api/admin/roster', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: els.rosterTextarea.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner(data.error || 'No se pudo guardar la lista.', 'err');
+        } else {
+          showBanner(
+            data.rosterActive
+              ? `Lista guardada: solo podrán votar los ${data.count} alumnos de la lista.`
+              : 'Lista vaciada: ahora puede votar cualquier nombre real.',
+            'ok'
+          );
+          rosterLoadedOnce = false;
+          loadAdmin();
+        }
+      } catch (_) {
+        showBanner('Error al guardar la lista de clase.', 'err');
+      } finally {
+        els.saveRosterBtn.disabled = false;
+      }
+    });
 
     els.loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -449,6 +513,7 @@
     });
 
     els.toggleStrictFp.addEventListener('change', saveSettings);
+    els.toggleBlockSameIp.addEventListener('change', saveSettings);
     els.toggleShowNames.addEventListener('change', saveSettings);
     els.refreshBtn.addEventListener('click', loadAdmin);
 
